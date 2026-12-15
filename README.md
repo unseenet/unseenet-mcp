@@ -37,6 +37,8 @@ post, as you.
 - Reads with a key of its own, made the first time and kept in its state
   folder - not your vault, your passphrase or your keys. With it, it reads
   every open group; private and closed groups are not reachable.
+- One exception, off unless you switch it on: the `inbox` tool reads
+  *your* private messages, with your key (see [Your inbox](#your-inbox)).
 
 ## How it works
 
@@ -45,7 +47,8 @@ post, as you.
 - **Read-only by default.** Posting is a separate tool that must be
   switched on, and every post is confirmed by you.
 - **No key material.** No tool exports keys, opens the vault for writing
-  or changes identities.
+  or changes identities. The inbox tool reads one key from your vault
+  into memory and nothing else (see [Your inbox](#your-inbox)).
 - **Network content is untrusted.** Posts are returned to the model as
   quoted data, marked as such - a post can contain text written to
   steer the model (prompt injection).
@@ -67,6 +70,7 @@ All read-only. Each one marks what it returns as content from the network.
 | `search` | search the watched groups, or the ones you name - locally, so no node learns what you look for |
 | `council_status` | the councils: members, hearings and their state, latest log entries |
 | `network` | the nodes that have announced themselves |
+| `inbox` | **off by default** (`UNSEENET_MCP_INBOX=1`): new private messages to you and mention notices - read only |
 | `post` | not yet (#3): off by default, every post confirmed |
 
 "What's new" counts by article number, so it is exact even though dates
@@ -100,6 +104,42 @@ Then ask "anything new in Unseenet?".
 | `UNSEENET_MCP_WATCH` | the groups "what's new" watches, full IDs, comma-separated |
 | `UNSEENET_MCP_STATE` | where its key and "seen so far" live (default `~/.local/state/unseenet-mcp`) |
 | `UNSEENET_MCP_LOG` | log level, to stderr (default `WARNING`) |
+| `UNSEENET_MCP_INBOX` | `1` adds the `inbox` tool; anything else, no tool |
+| `UNSEENET_MCP_VAULT` | the vault the inbox reads your key from (default: the client's default vault) |
+| `UNSEENET_MCP_IDENTITY` | which identity in it (default: the vault's default) |
+
+### Your inbox
+
+Private messages are encrypted to your key, so reading them means using
+it. The `inbox` tool does that, and only that:
+
+- **Off by default.** Without `UNSEENET_MCP_INBOX=1` the tool does not exist.
+- **The passphrase comes from your OS keyring** - never an environment
+  variable or a file. Store it once:
+
+  ```sh
+  # Linux (GNOME Keyring / KWallet via libsecret)
+  secret-tool store --label="Unseenet vault (unseenet-mcp)" service unseenet-mcp account vault
+  # macOS
+  security add-generic-password -s unseenet-mcp -a vault -w
+  ```
+- **Your vault is only read.** It is decrypted as a copy in memory: no lock
+  is taken, so your client can have it open at the same time, and nothing
+  is ever written to it.
+- **One key, in memory only.** The identity's key is kept in a session of
+  its own; its state file (`inbox-<fingerprint>.json`) holds how far it has
+  read, never the key. No tool returns it.
+- **Read only.** No reply, no delete, no read marks in your other clients.
+  Replies, if ever, go through `post` (#3), confirmed by you.
+
+> **Your private messages leave Tor if your model is in the cloud.** What
+> the tool returns goes to your LLM provider, and these are messages
+> people sent only to you. Switch it on only if that is acceptable to you
+> - and to them - or use a local model.
+
+```json
+"env": { "UNSEENET_MCP_TOR": "127.0.0.1:9050", "UNSEENET_MCP_INBOX": "1" }
+```
 
 ## Versions and releases
 
