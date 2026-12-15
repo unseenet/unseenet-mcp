@@ -158,8 +158,11 @@ def main() -> None:
         async def inbox_factory() -> inbox_mod.Inbox:
             identity = inbox_mod.load_identity(inbox_mod.vault_path(), inbox_mod.keyring_passphrase(),
                                                os.environ.get("UNSEENET_MCP_IDENTITY") or None)
-            session = await make_session(home, identity, f"inbox-{identity.fingerprint}.json")
-            return inbox_mod.Inbox(session, home / f"inbox-seen-{identity.fingerprint}.json")
+            # A folder of its own: a session starts its Tor in ``unseenet-tor`` beside its
+            # state file, and two sessions on one Tor folder stop each other's Tor.
+            box = home / "inbox"
+            session = await make_session(box, identity, f"inbox-{identity.fingerprint}.json")
+            return inbox_mod.Inbox(session, box / f"inbox-seen-{identity.fingerprint}.json")
 
     build(factory, inbox_factory).run()           # stdio; logs go to stderr, never stdout
 

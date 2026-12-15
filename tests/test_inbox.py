@@ -185,3 +185,11 @@ async def test_a_real_private_message_is_opened(tmp_path, monkeypatch):
     [m] = result["new_messages"]
     assert (m["subject"], m["text"].strip(), m["readable"]) == ("Hej Andreas", "Virker det?", True)
     assert m["sender_key"] == sender.key_text
+
+
+async def test_inbox_session_has_a_tor_folder_of_its_own(tmp_path):
+    """Session puts its own Tor beside its state file: the inbox's must not be the
+    reader's, or each would stop the other's Tor (seen 15 Dec 2026)."""
+    reader = await server.make_session(tmp_path)
+    box = await server.make_session(tmp_path / "inbox", crypto.Identity.generate(), "inbox-x.json")
+    assert reader.vault.path.resolve().parent != box.vault.path.resolve().parent
