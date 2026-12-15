@@ -5,11 +5,17 @@ state directory - never your vault, your passphrase or your keys. With that
 key it can read every open group. It does not post: there is no tool for it
 yet (#3), and nothing here writes to the network.
 
+The one exception, off by default: ``UNSEENET_MCP_INBOX=1`` adds an ``inbox``
+tool that reads your own private messages with your key (#11, see ``inbox``).
+
     unseenet-mcp                       # state in ~/.local/state/unseenet-mcp
     UNSEENET_MCP_STATE=/path unseenet-mcp
     UNSEENET_MCP_TOR=127.0.0.1:9050    # use a running Tor (default: start our own)
     UNSEENET_MCP_NODE=<onion>:1119     # read from this node first
     UNSEENET_MCP_WATCH=unseenet@...,…  # the groups "what's new" watches
+    UNSEENET_MCP_INBOX=1               # add the inbox tool (passphrase from the keyring)
+    UNSEENET_MCP_VAULT=/path/unseenet.vault   # ... the vault to read it from
+    UNSEENET_MCP_IDENTITY=name         # ... which identity (the vault's default otherwise)
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
+from . import inbox as inbox_mod
 from .reader import DEFAULT_WATCH, Reader
 from .state import State
 
@@ -55,9 +62,10 @@ def load_key(path: Path):
     return identity
 
 
-async def make_session(home: Path):
+async def make_session(home: Path, identity=None, state: str = "session.json"):
+    """A service session: the server's own key, or (the inbox) the identity given."""
     from unseenet.client.session import Session
-    s = Session.from_key(load_key(home / "key"), home / "session.json", name="unseenet-mcp",
+    s = Session.from_key(identity or load_key(home / "key"), home / state, name="unseenet-mcp",
                          display="unseenet-mcp", status=lambda text: log.info("%s", text))
     if os.environ.get("UNSEENET_MCP_TOR"):
         await s.set_tor(os.environ["UNSEENET_MCP_TOR"])
@@ -66,10 +74,11 @@ async def make_session(home: Path):
     return s
 
 
-def build(reader_factory) -> MCPServer:
+def build(reader_factory, inbox_factory=None) -> MCPServer:
     """The MCP server. ``reader_factory`` is an async function returning a Reader -
     made on the first tool call, so the server starts at once and Tor comes up only
-    when something is asked."""
+    when something is asked. ``inbox_factory`` (only with UNSEENET_MCP_INBOX=1) adds
+    the ``inbox`` tool; without it the tool does not exist."""
     mcp = MCPServer("unseenet", instructions=INSTRUCTIONS)
     # every tool only reads; what it reads comes from an open network
     read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=True)
@@ -121,6 +130,17 @@ def build(reader_factory) -> MCPServer:
         """The nodes that have announced themselves, and which node is in use."""
         return await (await reader()).network()
 
+    if inbox_factory is not None:
+        @mcp.tool(annotations=read_only)
+        async def inbox(mark_seen: bool = True) -> dict:
+            """New private messages to you since the last call: who sent them, the
+            subject and the text, and mention notices. Read only: it cannot reply,
+            delete or mark anything read in your other clients. ``mark_seen=False``
+            looks without moving the starting point."""
+            if "i" not in holder:
+                holder["i"] = await inbox_factory()
+            return await holder["i"].check(mark_seen=mark_seen)
+
     return mcp
 
 
@@ -133,7 +153,15 @@ def main() -> None:
     async def factory() -> Reader:
         return Reader(await make_session(home), State(home / "seen.json"), watch=watch)
 
-    build(factory).run()           # stdio; logs go to stderr, never stdout
+    inbox_factory = None
+    if inbox_mod.enabled():
+        async def inbox_factory() -> inbox_mod.Inbox:
+            identity = inbox_mod.load_identity(inbox_mod.vault_path(), inbox_mod.keyring_passphrase(),
+                                               os.environ.get("UNSEENET_MCP_IDENTITY") or None)
+            session = await make_session(home, identity, f"inbox-{identity.fingerprint}.json")
+            return inbox_mod.Inbox(session, home / f"inbox-seen-{identity.fingerprint}.json")
+
+    build(factory, inbox_factory).run()           # stdio; logs go to stderr, never stdout
 
 
 if __name__ == "__main__":
