@@ -41,6 +41,19 @@ def enabled() -> bool:
     return os.environ.get("UNSEENET_MCP_INBOX", "").strip() == "1"
 
 
+def keyring_env(environ=os.environ, uid=None) -> dict:
+    """The environment for asking the keyring. Claude Desktop starts MCP servers with
+    D-Bus switched off (``DBUS_SESSION_BUS_ADDRESS=disabled:``), so ``secret-tool``
+    could never reach it: use the user's own session bus when that is the case."""
+    env = dict(environ)
+    addr = env.get("DBUS_SESSION_BUS_ADDRESS", "")
+    if sys.platform != "darwin" and (not addr or addr.startswith("disabled")):
+        bus = Path(f"/run/user/{os.getuid() if uid is None else uid}/bus")
+        if bus.exists():
+            env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
+    return env
+
+
 def keyring_passphrase(run=subprocess.run) -> str:
     """The vault passphrase from the OS keyring, stored once by the user:
 
@@ -52,7 +65,7 @@ def keyring_passphrase(run=subprocess.run) -> str:
     else:
         cmd = ["secret-tool", "lookup", "service", KEYRING_SERVICE, "account", KEYRING_ACCOUNT]
     try:
-        out = run(cmd, capture_output=True, text=True, timeout=30)
+        out = run(cmd, capture_output=True, text=True, timeout=30, env=keyring_env())
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise InboxError(f"cannot ask the keyring ({cmd[0]}): {exc}") from exc
     passphrase = (out.stdout or "").rstrip("\n")

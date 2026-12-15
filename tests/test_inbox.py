@@ -69,6 +69,16 @@ def test_passphrase_missing_says_how(monkeypatch):
         inbox.keyring_passphrase(run)
 
 
+def test_keyring_reached_when_dbus_is_switched_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(inbox.sys, "platform", "linux")
+    monkeypatch.setattr(inbox, "Path", lambda p: tmp_path / "bus")     # the user's bus
+    (tmp_path / "bus").touch()
+    env = inbox.keyring_env({"DBUS_SESSION_BUS_ADDRESS": "disabled:"}, uid=1000)
+    assert env["DBUS_SESSION_BUS_ADDRESS"] == f"unix:path={tmp_path / 'bus'}"
+    kept = inbox.keyring_env({"DBUS_SESSION_BUS_ADDRESS": "unix:path=/x"}, uid=1000)
+    assert kept["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/x"
+
+
 # --- the vault: read, never written or locked ---
 
 def test_identity_read_without_touching_the_vault(tmp_path):
