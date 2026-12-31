@@ -150,8 +150,10 @@ class Inbox:
         fresh = [m for m in msgs if seen is None or m.number > seen]
         if seen is None:
             fresh = fresh[-FIRST_RUN_SHOW:]
-        if mark_seen and msgs:
-            self._save(max(msgs[-1].number, seen or 0))
+        # a starting point also for an empty inbox (#14): else it stays a "first run",
+        # and the first messages to arrive are cut to the newest few
+        if mark_seen and (msgs or seen is None):
+            self._save(max(msgs[-1].number if msgs else 0, seen or 0))
         return wrapped({
             "first_run": seen is None,
             "note": ("First run: this sets the starting point; the newest few private "
