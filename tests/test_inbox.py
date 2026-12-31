@@ -193,3 +193,23 @@ async def test_inbox_session_has_a_tor_folder_of_its_own(tmp_path):
     reader = await server.make_session(tmp_path)
     box = await server.make_session(tmp_path / "inbox", crypto.Identity.generate(), "inbox-x.json")
     assert reader.vault.path.resolve().parent != box.vault.path.resolve().parent
+
+
+async def test_an_empty_inbox_gets_a_starting_point_too(tmp_path):
+    """#14: an empty inbox was a first run every time, so the first six messages to
+    arrive were cut to the newest five."""
+    msgs = []
+    box = inbox.Inbox(FakeSession(msgs), tmp_path / "seen.json")
+    first = await box.check()
+    assert first["first_run"] and first["new_messages"] == []
+    assert not (await box.check())["first_run"]                 # not again, day after day
+    msgs += [Msg(n) for n in range(1, 7)]
+    got = await box.check()
+    assert not got["first_run"] and [m["number"] for m in got["new_messages"]] == [1, 2, 3, 4, 5, 6]
+    assert (await box.check())["new_messages"] == []
+
+
+async def test_a_peek_at_an_empty_inbox_sets_nothing(tmp_path):
+    box = inbox.Inbox(FakeSession([]), tmp_path / "seen.json")
+    assert (await box.check(mark_seen=False))["first_run"]
+    assert (await box.check(mark_seen=False))["first_run"]       # mark_seen=False never saves
